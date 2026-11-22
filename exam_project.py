@@ -1,10 +1,11 @@
+#!/usr/bin/python3
+
 #todo:
 #   display a legend
 #   implement 2-deep strategies (there are 64 of them) described on page 179
 #   make the propagation happen in the diagonal as well. (each cell needs to play its SE and SW neighbors in additino to the current ones)
 #   add a pause between games (every 200 rounds) so the output more or less legible.
 
-#!/usr/bin/python3
 
 import sys
 from collections import namedtuple
