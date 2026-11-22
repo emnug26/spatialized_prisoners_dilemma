@@ -1,3 +1,9 @@
+#todo:
+#   display a legend
+#   implement 2-deep strategies (there are 64 of them) described on page 179
+#   make the propagation happen in the diagonal as well. (each cell needs to play its SE and SW neighbors in additino to the current ones)
+#   add a pause between games (every 200 rounds) so the output more or less legible.
+
 #!/usr/bin/python3
 
 import sys
@@ -6,7 +12,6 @@ from random import randint
 
 WIDTH = int(sys.argv[1])
 HEIGHT = int(sys.argv[2])
-
 
 Strategy = namedtuple("Strategy", ["initial", "c_response", "d_response"])
 
@@ -17,13 +22,9 @@ class Cell:
     east: 'Cell'
     north: 'Cell'
     west: 'Cell'
-    history_south: list[tuple[bool, bool]]
-    history_east: list[tuple[bool, bool]]
     def __init__(self, initial_strat):
         self.score = 0
         self.strategy = initial_strat
-        self.history_east = []
-        self.history_south = []
 
 REWARDS = {
     (True, True): (3, 3),
@@ -31,7 +32,6 @@ REWARDS = {
     (False, True): (5, 0),
     (False, False): (1, 1)
 }
-
 STRATEGIES = [
     Strategy(False, False, False),  #allways defect         black
     Strategy(False, False, True),   #suspicious_doormat     blue
@@ -42,6 +42,7 @@ STRATEGIES = [
     Strategy(True, True, False),    #regular_TFT            yellow
     Strategy(True, True, True)      #regular_pacifist       white
 ]
+STRATEGY_INDEX = {strategy: i for i, strategy in enumerate(STRATEGIES)}
 
 def determine_new_strategy(player:Cell) -> Strategy:
     neighbors = (player.north, player.south, player.east, player.west)
@@ -76,18 +77,7 @@ def print_graphic(matrix):
             line += colored_cell
         print(line)
 
-def determine_outcome(player: Cell, opponent: Cell, first:bool) -> tuple[bool, bool]:
-    if first:
-        return (player.strategy.initial, opponent.strategy.initial)
-
-    last_outcome = player.history_east[-1] if opponent == player.east else player.history_south[-1]
-    player_cooperated, opponent_cooperated = last_outcome
-
-    player_c = player.strategy.c_response if opponent_cooperated else player.strategy.d_response
-    opponent_c = opponent.strategy.c_response if player_cooperated else opponent.strategy.d_response
-    return (player_c, opponent_c)
-
-def random_strat():
+def random_strat() -> Strategy:
     return STRATEGIES[randint(0, len(STRATEGIES)-1)]
 
 def set_neighbors(m: list[list[Cell]]):
@@ -99,40 +89,47 @@ def set_neighbors(m: list[list[Cell]]):
             cell.east = m[row][(col + 1) % WIDTH]
             cell.west = m[row][(col - 1) % WIDTH]
 
-# pre-compute the outcomes like on page 175:
-all_possible_strat_cells = [Cell(s) for s in STRATEGIES]
-score_matrix = [[0 for _ in range(8)] for _ in range(8)]
+def determine_outcome(s1: Strategy, s2: Strategy, history: list[tuple[bool,bool]]) -> tuple[bool, bool]:
+    if len(history) == 0:
+        return (s1.initial, s2.initial)
+    player_cooperated, opponent_cooperated = history[-1]
+    player_c = s1.c_response if opponent_cooperated else s1.d_response
+    opponent_c = s2.c_response if player_cooperated else s2.d_response
+    return (player_c, opponent_c)
 
-for i, player in enumerate(all_possible_strat_cells):
-    for j, opponent in enumerate(all_possible_strat_cells):
-        for game  in range(200):
-            player.east = opponent # hack to make determine_outcome work
-            outcome = determine_outcome(player, opponent, first=game == 0)
-            rewards = REWARDS[outcome]
-            player.history_east.append(outcome)
-            score_matrix[i][j] += rewards[0]
+# pre-compute the outcomes as per page 175 in the book:
+#all_possible_strat_cells = [Cell(s) for s in STRATEGIES]
+score_matrix = [[0 for _ in range(len(STRATEGIES))] for _ in range(len(STRATEGIES))]
+for i, player_strat in enumerate(STRATEGIES):
+    for j, opponent_strat in enumerate(STRATEGIES):
+        history = []
+        for round in range(200):
+            outcome = determine_outcome(player_strat, opponent_strat, history)
+            history.append(outcome)
+            score_matrix[i][j] += REWARDS[outcome][0]
 
 matrix = [[Cell(random_strat()) for col in range(WIDTH)] for row in range(HEIGHT)]
 generation = 0
-# populate the neighbors after all cells are initalize
+# populate the neighbors only after all cells are initalized
 # (otherwise we will reference objects which don't exist yet)
 set_neighbors(matrix)
 
-while (True):
+for x in range(10):
     # main simulation loop
     for row in range(HEIGHT):
         for cell in matrix[row]:
-            strat_index = STRATEGIES.index(cell.strategy)
-            south_strat_index = STRATEGIES.index(cell.south.strategy)
-            east_strat_index = STRATEGIES.index(cell.east.strategy)
+            #looking up in a dict is faster than calling index: (because index() performs a linear search)
+            strat_index = STRATEGY_INDEX[cell.strategy]
+            south_strat_index = STRATEGY_INDEX[cell.south.strategy]
+            east_strat_index = STRATEGY_INDEX[cell.east.strategy]
 
             cell.score += score_matrix[strat_index][south_strat_index]
-            cell.south.score += score_matrix[south_strat_index][strat_index]
             cell.score += score_matrix[strat_index][east_strat_index]
+            cell.south.score += score_matrix[south_strat_index][strat_index]
             cell.east.score += score_matrix[east_strat_index][strat_index]
 
     print_graphic(matrix)
-    generation += 1
+    generation += 1  # noqa: SIM113
     print(generation)
 
     new_strategies = [[determine_new_strategy(cell) for cell in row] for row in matrix]
