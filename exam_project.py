@@ -4,7 +4,7 @@
 #   display a legend
 #   implement 2-deep strategies (there are 64 of them) described on page 179
 #   make the propagation happen in the diagonal as well. (each cell needs to play its SE and SW neighbors in additino to the current ones)
-#   add a pause between games (every 200 rounds) so the output more or less legible.
+#   add a pause between games (every 200 rounds) so the output more legible.
 
 
 import sys
@@ -81,15 +81,6 @@ def print_graphic(matrix):
 def random_strat() -> Strategy:
     return STRATEGIES[randint(0, len(STRATEGIES)-1)]
 
-def set_neighbors(m: list[list[Cell]]):
-    for row in range(HEIGHT):
-        for col in range(WIDTH):
-            cell = m[row][col]
-            cell.south = m[(row + 1) % HEIGHT][col]
-            cell.north = m[(row - 1) % HEIGHT][col]
-            cell.east = m[row][(col + 1) % WIDTH]
-            cell.west = m[row][(col - 1) % WIDTH]
-
 def determine_outcome(s1: Strategy, s2: Strategy, history: list[tuple[bool,bool]]) -> tuple[bool, bool]:
     if len(history) == 0:
         return (s1.initial, s2.initial)
@@ -113,7 +104,13 @@ matrix = [[Cell(random_strat()) for col in range(WIDTH)] for row in range(HEIGHT
 generation = 0
 # populate the neighbors only after all cells are initalized
 # (otherwise we will reference objects which don't exist yet)
-set_neighbors(matrix)
+for row in range(HEIGHT):
+    for col in range(WIDTH):
+        cell = matrix[row][col]
+        cell.south = matrix[(row + 1) % HEIGHT][col]
+        cell.north = matrix[(row - 1) % HEIGHT][col]
+        cell.east = matrix[row][(col + 1) % WIDTH]
+        cell.west = matrix[row][(col - 1) % WIDTH]
 
 for x in range(10):
     # main simulation loop
@@ -123,7 +120,6 @@ for x in range(10):
             strat_index = STRATEGY_INDEX[cell.strategy]
             south_strat_index = STRATEGY_INDEX[cell.south.strategy]
             east_strat_index = STRATEGY_INDEX[cell.east.strategy]
-
             cell.score += score_matrix[strat_index][south_strat_index]
             cell.score += score_matrix[strat_index][east_strat_index]
             cell.south.score += score_matrix[south_strat_index][strat_index]
