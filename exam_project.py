@@ -1,137 +1,183 @@
 #!/usr/bin/python3
 
 #todo:
+#   hardcode the rgb values
 #   display a legend
-#   implement 2-deep strategies (there are 64 of them) described on page 179
 #   make the propagation happen in the diagonal as well. (each cell needs to play its SE and SW neighbors in additino to the current ones)
-#   add a pause between games (every 200 rounds) so the output more legible.
 
 
-import sys
-from collections import namedtuple
-from random import randint
 
-WIDTH = int(sys.argv[1])
-HEIGHT = int(sys.argv[2])
+import argparse
+from collections import Counter, deque
+from itertools import product
+from random import Random
+from typing import NamedTuple
 
-Strategy = namedtuple("Strategy", ["initial", "c_response", "d_response"])
+
+class Strategy(NamedTuple):
+    initial_1: bool
+    initial_2: bool
+    cc_response: bool
+    cd_response: bool
+    dc_response: bool
+    dd_response: bool
+
+    @staticmethod
+    def random() -> 'Strategy':
+        return Strategy(*(bool(rng.randint(0, 1)) for _ in range(6))) # unpack the bools in range into the default constructor
+
+    def to_binary(self) -> str:
+        return ''.join(str(int(value)) for value in self)
 
 class Cell:
     score: int
+    neighbors: list['Cell']
     strategy: Strategy
-    south: 'Cell'
-    east: 'Cell'
-    north: 'Cell'
-    west: 'Cell'
-    def __init__(self, initial_strat):
+    def __init__(self):
         self.score = 0
-        self.strategy = initial_strat
+        self.neighbors = []
+        self.strategy = Strategy.random()
 
-REWARDS = {
+def determine_new_strategy(player:Cell) -> Strategy:
+    best = [player]
+    for n in player.neighbors:
+        if n.score > best[0].score:
+            best = [n]
+        elif n.score == best[0].score:
+            best.append(n)
+    return best[rng.randint(0, len(best)-1)].strategy
+
+def color_string(s:str, strategy: Strategy) -> str:
+    r, g, b = rgb_colors[strategy_indices[strategy]]
+    # The following will return some SGRs (Select Grahpic Rendition):
+    #    \033[ starts a control sequence
+    #    '[' starts the sequence (it technically starts twice but '0m' just means reset to text mode)
+    #    The data itself is a semicolon seperated value
+    #    1st is the opcode - it means set the background color
+    #    2nd is the mode - 2 means use 24-bit RGB truecolor
+    #    and the rest are the RGB color intensities. (0-255)
+    #    m signifies the end of the control sequence. (it is required)
+    return f'\033[48;2;{r};{g};{b}m{s}\033[0m'
+
+def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
+    def get_response(cell, history):
+        index = history[0] * 2 + history[1]
+        return (
+            cell.dd_response,
+            cell.dc_response,
+            cell.cd_response,
+            cell.cc_response,
+        )[index]
+
+
+    if len(history) == 0:
+        return (player.initial_1, opponent.initial_1)
+    if len(history) == 1:
+        return (player.initial_2, opponent.initial_2)
+
+    player_history = (history[-2][0], history[-1][0])
+    opponent_history = (history[-2][1], history[-1][1])
+    player_c: bool
+    opponent_c: bool
+    player_c = get_response(player, opponent_history)
+    opponent_c = get_response(opponent, player_history)
+
+    return (player_c, opponent_c)
+
+
+# use ArgumentParser instead sys.argv becauyse we all args to be optional
+# named arguments avoids syntax error when provided an unexpected number of args.
+parser = argparse.ArgumentParser()
+parser.add_argument('--h', type=int, choices=[100,250,500,750], default=64)
+parser.add_argument('--w', type=int, choices=[100,250,500,750], default=64)
+parser.add_argument('--s', type=str, default=None)
+args = parser.parse_args()
+width = args.w
+height = args.h
+rng_seed = args.s if args.s else Random().randint(0, 2**32 - 1)
+rng = Random(rng_seed)
+
+
+# hardcoded rgb values:
+    # ensures optimally distinguishable colors.
+    # avoids depedency on Glasbey (see color_palette.py)
+rgb_colors = [
+    (211, 34, 17), (13, 106, 255), (0, 138, 0), (242, 105, 255), (117, 0, 130), (168, 250, 0), (0, 190, 191), (255, 165, 65),
+    (91, 59, 0), (0, 77, 84), (149, 126, 130), (168, 183, 249), (43, 0, 161), (150, 183, 118), (68, 6, 11), (157, 42, 255),
+    (255, 128, 138), (202, 1, 141), (159, 116, 0), (12, 255, 183), (0, 43, 3), (94, 88, 130), (75, 129, 111), (255, 196, 225),
+    (133, 66, 75), (48, 38, 60), (243, 237, 148), (107, 142, 177), (154, 245, 255), (2, 200, 11), (210, 179, 164), (54, 91, 35),
+    (162, 127, 194), (255, 96, 6), (127, 0, 0), (208, 191, 0), (155, 69, 4), (168, 189, 196), (44, 31, 8), (96, 5, 248),
+    (60, 188, 255), (147, 76, 148), (115, 94, 70), (201, 129, 90), (2, 107, 151), (0, 176, 121), (187, 93, 116), (188, 230, 199),
+    (128, 136, 255), (131, 151, 0), (204, 0, 231), (203, 148, 180), (255, 70, 186), (131, 137, 95), (18, 39, 38), (0, 46, 83),
+    (174, 0, 68), (115, 0, 68), (69, 0, 116), (64, 0, 56), (224, 221, 255), (253, 44, 103), (80, 59, 58), (223, 172, 253)
+]
+rewards = {
     (True, True): (3, 3),
     (True, False): (0, 5),
     (False, True): (5, 0),
     (False, False): (1, 1)
 }
-STRATEGIES = [
-    Strategy(False, False, False),  #allways defect         black
-    Strategy(False, False, True),   #suspicious_doormat     blue
-    Strategy(False, True, False),   #suspicious_TFT         green
-    Strategy(False, True, True),    #suspicious_pacifist    cyan
-    Strategy(True, False, False),   #deceptive_defector     red
-    Strategy(True, False, True),    #guillible_doormat      magenta
-    Strategy(True, True, False),    #regular_TFT            yellow
-    Strategy(True, True, True)      #regular_pacifist       white
-]
-STRATEGY_INDEX = {strategy: i for i, strategy in enumerate(STRATEGIES)}
+# for each product of lenght 6, create a new Strategy and unpack the tuple into it.
+strategies = [Strategy(*s) for s in product([False, True], repeat=6)]
 
-def determine_new_strategy(player:Cell) -> Strategy:
-    neighbors = (player.north, player.south, player.east, player.west)
-    best = [player]
-    for n in neighbors:
-        if n.score > best[0].score:
-            best = [n]
-        elif n.score == best[0].score:
-            best.append(n)
-    return best[randint(0, len(best)-1)].strategy
+# pre-compute indices for faster search (list.index() is linear)
+strategy_indices = {strategy: i for i, strategy in enumerate(strategies)}
 
-def print_graphic(matrix):
-    def color_block(cell: Cell) -> str:
-        r = int(cell.strategy.initial) * 200
-        g = int(cell.strategy.c_response) * 200
-        b = int(cell.strategy.d_response) * 200
-
-        # The next line requires some explanation:
-        #    The string is surrounded by by '\033' - which executes an SGR (Select Graphic Rendition)
-        #    '[' starts the sequence (it technically starts twice but '0m' just means reset to text mode)
-        #    The data itself is a semicolon seperated value
-        #    1st is the opcode - it means set the background color
-        #    2nd is the mode - 2 means use 24-bit RGB truecolor
-        #    and the rest are the color intensities. (0-255)
-        #    m signifies the end of the control sequence. (it is required)
-        #    the two spaces are necessary for the color to have something to 'paint'
-        return f'\033[48;2;{r};{g};{b}m  \033[0m'
-    for row in range(HEIGHT):
-        line=''
-        for col in range(WIDTH):
-            colored_cell = color_block(matrix[row][col])
-            line += colored_cell
-        print(line)
-
-def random_strat() -> Strategy:
-    return STRATEGIES[randint(0, len(STRATEGIES)-1)]
-
-def determine_outcome(s1: Strategy, s2: Strategy, history: list[tuple[bool,bool]]) -> tuple[bool, bool]:
-    if len(history) == 0:
-        return (s1.initial, s2.initial)
-    player_cooperated, opponent_cooperated = history[-1]
-    player_c = s1.c_response if opponent_cooperated else s1.d_response
-    opponent_c = s2.c_response if player_cooperated else s2.d_response
-    return (player_c, opponent_c)
-
-# pre-compute the outcomes as per page 175 in the book:
-#all_possible_strat_cells = [Cell(s) for s in STRATEGIES]
-score_matrix = [[0 for _ in range(len(STRATEGIES))] for _ in range(len(STRATEGIES))]
-for i, player_strat in enumerate(STRATEGIES):
-    for j, opponent_strat in enumerate(STRATEGIES):
-        history = []
+# pre-compute matchup outcomes as per page 175 in the book:
+score_matrix = [[0 for _ in range(len(strategies))] for _ in range(len(strategies))]
+for i, player_strat in enumerate(strategies):
+    for j, opponent_strat_index in enumerate(strategies):
+        history = deque(maxlen=2)
         for round in range(200):
-            outcome = determine_outcome(player_strat, opponent_strat, history)
+            outcome = determine_outcome(player_strat, opponent_strat_index, history)
             history.append(outcome)
-            score_matrix[i][j] += REWARDS[outcome][0]
+            score_matrix[i][j] += rewards[outcome][0]
 
-matrix = [[Cell(random_strat()) for col in range(WIDTH)] for row in range(HEIGHT)]
+matrix = [[Cell() for _ in range(width)] for _ in range(height)]
 generation = 0
+
 # populate the neighbors only after all cells are initalized
 # (otherwise we will reference objects which don't exist yet)
-for row in range(HEIGHT):
-    for col in range(WIDTH):
+for row in range(height):
+    for col in range(width):
         cell = matrix[row][col]
-        cell.south = matrix[(row + 1) % HEIGHT][col]
-        cell.north = matrix[(row - 1) % HEIGHT][col]
-        cell.east = matrix[row][(col + 1) % WIDTH]
-        cell.west = matrix[row][(col - 1) % WIDTH]
+        # order is necessary for the simulation loop - here we elect to use clockwise
+        cell.neighbors.append(matrix[(row - 1) % height][col])
+        cell.neighbors.append(matrix[(row - 1) % height][(col + 1) % width])
+        cell.neighbors.append(matrix[row][(col + 1) % width])
+        cell.neighbors.append(matrix[(row + 1) % height][(col + 1) % width])
+        cell.neighbors.append(matrix[(row + 1) % height][col])
+        cell.neighbors.append(matrix[(row + 1) % height][(col - 1) % width])
+        cell.neighbors.append(matrix[row][(col - 1) % width])
+        cell.neighbors.append(matrix[(row - 1) % height][(col - 1) % width])
 
-for x in range(10):
+ip = ''
+while(ip != 'q'):
     # main simulation loop
-    for row in range(HEIGHT):
-        for cell in matrix[row]:
-            #looking up in a dict is faster than calling index: (because index() performs a linear search)
-            strat_index = STRATEGY_INDEX[cell.strategy]
-            south_strat_index = STRATEGY_INDEX[cell.south.strategy]
-            east_strat_index = STRATEGY_INDEX[cell.east.strategy]
-            cell.score += score_matrix[strat_index][south_strat_index]
-            cell.score += score_matrix[strat_index][east_strat_index]
-            cell.south.score += score_matrix[south_strat_index][strat_index]
-            cell.east.score += score_matrix[east_strat_index][strat_index]
+    for row in matrix:
+        for cell in row:
+            strat_index = strategy_indices[cell.strategy]
+            for opponent in cell.neighbors[0:len(cell.neighbors) // 2]: # this trick works only for ordered neighbors
+                opponent_strat_index = strategy_indices[opponent.strategy]
+                cell.score += score_matrix[strat_index][opponent_strat_index]
+                opponent.score += score_matrix[opponent_strat_index][strat_index]
 
-    print_graphic(matrix)
-    generation += 1  # noqa: SIM113
-    print(generation)
+    for i, row in enumerate(matrix):
+        for j, cell in enumerate(row):
+            print(color_string('  ', cell.strategy), end='')
+        print()
+    generation += 1
+
+    alive_strategies = [ cell.strategy for row in matrix for cell in row ]
+    top5 = Counter(alive_strategies).most_common(5)
+    top5_formatted = { color_string(key.to_binary(), key):value for key, value in top5}
+
+    print(f'generation: {generation}   top5: {', '.join(top5_formatted)}    seed: {rng_seed}')
 
     new_strategies = [[determine_new_strategy(cell) for cell in row] for row in matrix]
-    for row in range(HEIGHT):
-        for col in range(WIDTH):
+    for row in range(height):
+        for col in range(width):
             cell = matrix[row][col]
             cell.strategy = new_strategies[row][col]
             cell.score = 0
+    ip = input()

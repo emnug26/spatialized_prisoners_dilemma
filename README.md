@@ -1,4 +1,4 @@
-possible_strategies:
+possible_strategies in 1D:
 * Strategy(False, False, False),  #allways defect             black
 * Strategy(False, False, True),   #suspicious_doormat         blue
 * Strategy(False, True, False),   #suspicious_TFT             green
