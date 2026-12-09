@@ -20,7 +20,7 @@ class Strategy(NamedTuple):
         return Strategy(*(bool(rng.randint(0, 1)) for _ in range(6))) # unpack the bools in range into the default constructor
 
     def to_binary(self) -> str:
-        return ''.join(str(int(value)) for value in self)
+        return ''.join(str(int(x)) for x in self)
 
 class Cell:
     score: int
@@ -55,13 +55,13 @@ def determine_new_strategy(player:Cell) -> Strategy:
     return best[rng.randint(0, len(best)-1)].strategy
 
 def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
-    def get_response(cell, history):
+    def get_response(strat, history):
         index = int(history[0] * 2) + int(history[1])
         return (
-            cell.dd_response,
-            cell.dc_response,
-            cell.cd_response,
-            cell.cc_response,
+            strat.dd_response,
+            strat.dc_response,
+            strat.cd_response,
+            strat.cc_response,
         )[index]
 
     if len(history) == 0:
