@@ -24,7 +24,7 @@ class Strategy(NamedTuple):
 
 class Cell:
     score: int
-    neighbors: list['Cell']
+    neighbors: list['Cell|None']
     strategy: Strategy
     def __init__(self):
         self.score = 0
@@ -43,9 +43,20 @@ def color_string(s:str, strategy: Strategy) -> str:
     #    m signifies the end of the control sequence. (it is required)
     return f'\033[48;2;{r};{g};{b}m{s}\033[0m'
 
+def determine_new_strategy(player:Cell) -> Strategy:
+    best = [player]
+    for n in player.neighbors:
+        if n == None:
+            continue
+        if n.score > best[0].score:
+            best = [n]
+        elif n.score == best[0].score:
+            best.append(n)
+    return best[rng.randint(0, len(best)-1)].strategy
+
 def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
     def get_response(cell, history):
-        index = history[0] * 2 + history[1]
+        index = int(history[0] * 2) + int(history[1])
         return (
             cell.dd_response,
             cell.dc_response,
@@ -66,7 +77,7 @@ def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple
     return (player_c, opponent_c)
 
 
-# use ArgumentParser instead sys.argv becauyse we all args to be optional
+# use ArgumentParser instead sys.argv because we want all args to be optional
 # named arguments avoids syntax error when provided an unexpected number of args.
 parser = argparse.ArgumentParser()
 parser.add_argument('--h', type=int, choices=[100,250,500,750], default=64)
@@ -115,40 +126,31 @@ for i, player_strat in enumerate(strategies):
             score_matrix[i][j] += rewards[outcome][0]
 
 matrix = [[Cell() for _ in range(width)] for _ in range(height)]
-generation = 0
 
 # populate the neighbors only after all cells are initalized
 # (otherwise we will reference objects which don't exist yet)
-for row in range(height):
-    for col in range(width):
-        cell = matrix[row][col]
-        # order is necessary for the simulation loop - here we elect to use clockwise
-        cell.neighbors.append(matrix[(row - 1) % height][col])
-        cell.neighbors.append(matrix[(row - 1) % height][(col + 1) % width])
-        cell.neighbors.append(matrix[row][(col + 1) % width])
-        cell.neighbors.append(matrix[(row + 1) % height][(col + 1) % width])
-        cell.neighbors.append(matrix[(row + 1) % height][col])
-        cell.neighbors.append(matrix[(row + 1) % height][(col - 1) % width])
-        cell.neighbors.append(matrix[row][(col - 1) % width])
-        cell.neighbors.append(matrix[(row - 1) % height][(col - 1) % width])
+directions = ((-1,0),(-1,1),(0,1),(1,1),(1,0),(1,-1),(0,-1),(-1,-1))
+for i in range(height):
+    for j in range(width):
+        for row_offset, column_offset in directions:
+            cell = matrix[i][j]
+            neighbor_row = i + row_offset
+            neighbor_column = j + column_offset
 
-ip = ''
-while(ip != 'q'):
+            if 0 > neighbor_row or neighbor_row >= height or 0 > neighbor_column or neighbor_column >= width:
+                cell.neighbors.append(None)
+            else:
+                cell.neighbors.append(matrix[neighbor_row][neighbor_column])
+
+generation = 0
+while(True):
     # main simulation loop
     for i, row in enumerate(matrix):
         for j, cell in enumerate(row):
             strat_index = strategy_indices[cell.strategy]
-            for o, opponent in enumerate (cell.neighbors[0:len(cell.neighbors) // 2]): # this trick works only for ordered neighbors
-
-                match o:    # check all boundaries of the grid - if we come up against one, ignore and continue.
-                    case 0 if j == width-1:
-                        continue
-                    case 1 if j == width-1 or i == height-1:
-                        continue
-                    case 2 if i == height-1:
-                        continue
-                    case 4 if j == 0 or i == height-1:
-                        continue
+            for opponent in cell.neighbors[0:len(cell.neighbors) // 2]: # this trick works only for ordered neighbors
+                if opponent == None:
+                    continue
                 opponent_strat_index = strategy_indices[opponent.strategy]
                 cell.score += score_matrix[strat_index][opponent_strat_index]
                 opponent.score += score_matrix[opponent_strat_index][strat_index]
@@ -165,27 +167,9 @@ while(ip != 'q'):
 
     print(f'generation: {generation}   top5: {', '.join(top5_formatted)}    seed: {rng_seed}')
 
-    new_strategies = [[]]
-    for i, row in enumerate(matrix):
-        new_strategies.append([])
-        for j, cell in enumerate(row):
-            best = [cell]
-            for o, n in enumerate(cell.neighbors):
-                match o:    # check all boundaries of the grid - if we come up against one, ignore and continue.
-                    case 0 if j == width-1:
-                        continue
-                    case 1 if j == width-1 or i == height-1:
-                        continue
-                    case 2 if i == height-1:
-                        continue
-                    case 4 if j == 0 or i == height-1:
-                        continue
-                if n.score > best[0].score:
-                    best = [n]
-                elif n.score == best[0].score:
-                    best.append(n)
-            new_strategies[i].append( best[rng.randint(0, len(best)-1)].strategy)
-
+    new_strategies = [[determine_new_strategy(cell) for cell in row] for row in matrix]
+    # only update the strategies after all strategies in the next generation have been determined
+    # otherwise we will get unwanted propagation
     for row in range(height):
         for col in range(width):
             cell = matrix[row][col]
