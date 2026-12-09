@@ -1,12 +1,5 @@
 #!/usr/bin/python3
 
-#todo:
-#   hardcode the rgb values
-#   display a legend
-#   make the propagation happen in the diagonal as well. (each cell needs to play its SE and SW neighbors in additino to the current ones)
-
-
-
 import argparse
 from collections import Counter, deque
 from itertools import product
@@ -50,16 +43,6 @@ def color_string(s:str, strategy: Strategy) -> str:
     #    m signifies the end of the control sequence. (it is required)
     return f'\033[48;2;{r};{g};{b}m{s}\033[0m'
 
-# def determine_new_strategy(player:Cell) -> Strategy:
-#     best = [player]
-#     for n in player.neighbors:
-#
-#         if n.score > best[0].score:
-#             best = [n]
-#         elif n.score == best[0].score:
-#             best.append(n)
-#     return best[rng.randint(0, len(best)-1)].strategy
-
 def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
     def get_response(cell, history):
         index = history[0] * 2 + history[1]
@@ -88,11 +71,11 @@ def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple
 parser = argparse.ArgumentParser()
 parser.add_argument('--h', type=int, choices=[100,250,500,750], default=64)
 parser.add_argument('--w', type=int, choices=[100,250,500,750], default=64)
-parser.add_argument('--s', type=str, default=None)
+parser.add_argument('--seed', type=int, default=None)
 args = parser.parse_args()
 width = args.w
 height = args.h
-rng_seed = args.s if args.s else Random().randint(0, 2**32 - 1)
+rng_seed = args.seed if args.seed else Random().randint(1, 2**32 - 1)
 rng = Random(rng_seed)
 
 
@@ -156,6 +139,16 @@ while(ip != 'q'):
         for j, cell in enumerate(row):
             strat_index = strategy_indices[cell.strategy]
             for o, opponent in enumerate (cell.neighbors[0:len(cell.neighbors) // 2]): # this trick works only for ordered neighbors
+
+                match o:    # check all boundaries of the grid - if we come up against one, ignore and continue.
+                    case 0 if j == width-1:
+                        continue
+                    case 1 if j == width-1 or i == height-1:
+                        continue
+                    case 2 if i == height-1:
+                        continue
+                    case 4 if j == 0 or i == height-1:
+                        continue
                 opponent_strat_index = strategy_indices[opponent.strategy]
                 cell.score += score_matrix[strat_index][opponent_strat_index]
                 opponent.score += score_matrix[opponent_strat_index][strat_index]
@@ -177,7 +170,16 @@ while(ip != 'q'):
         new_strategies.append([])
         for j, cell in enumerate(row):
             best = [cell]
-            for n in cell.neighbors:
+            for o, n in enumerate(cell.neighbors):
+                match o:    # check all boundaries of the grid - if we come up against one, ignore and continue.
+                    case 0 if j == width-1:
+                        continue
+                    case 1 if j == width-1 or i == height-1:
+                        continue
+                    case 2 if i == height-1:
+                        continue
+                    case 4 if j == 0 or i == height-1:
+                        continue
                 if n.score > best[0].score:
                     best = [n]
                 elif n.score == best[0].score:
