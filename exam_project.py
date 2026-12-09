@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 
+# todo: think about whether we ought to divide payoffs by number of valid neighbours. (right now edges are at a disadvantage)
+
 import argparse
 from collections import Counter, deque
 from itertools import product
@@ -54,34 +56,33 @@ def determine_new_strategy(player:Cell) -> Strategy:
             best.append(n)
     return best[rng.randint(0, len(best)-1)].strategy
 
-def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
-    def get_response(strat, history):
-        index = int(history[0] * 2) + int(history[1])
-        return (
-            strat.dd_response,
-            strat.dc_response,
-            strat.cd_response,
-            strat.cc_response,
-        )[index]
+def get_response(strat, history):
+    index = int(history[0] * 2) + int(history[1])
+    return (
+        strat.dd_response,
+        strat.dc_response,
+        strat.cd_response,
+        strat.cc_response,
+    )[index]
 
+def determine_outcome(s1: Strategy, s2: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
     if len(history) == 0:
-        return (player.initial_1, opponent.initial_1)
+        return (s1.initial_1, s2.initial_1)
     if len(history) == 1:
-        return (player.initial_2, opponent.initial_2)
+        return (s1.initial_2, s2.initial_2)
 
     player_history = (history[-2][0], history[-1][0])
     opponent_history = (history[-2][1], history[-1][1])
-    player_c = get_response(player, opponent_history)
-    opponent_c = get_response(opponent, player_history)
+    s1_cooperate = get_response(s1, opponent_history)
+    s2_cooperate = get_response(s2, player_history)
 
-    return (player_c, opponent_c)
-
+    return (s1_cooperate, s2_cooperate)
 
 # use ArgumentParser instead sys.argv because we want all args to be optional
 # named arguments avoids syntax error when provided an unexpected number of args.
 parser = argparse.ArgumentParser()
-parser.add_argument('--h', type=int, choices=[100,250,500,750], default=64)
-parser.add_argument('--w', type=int, choices=[100,250,500,750], default=64)
+parser.add_argument('--h', type=int, choices=[64,128,512], default=64)
+parser.add_argument('--w', type=int, choices=[64,128,512], default=64)
 parser.add_argument('--seed', type=int, default=None)
 args = parser.parse_args()
 width = args.w
@@ -126,9 +127,10 @@ for i, player_strat in enumerate(strategies):
             history.append(outcome)
             score_matrix[i][j] += rewards[outcome][0]
 
+# create the matrix of cells
 matrix = [[Cell() for _ in range(width)] for _ in range(height)]
 
-# populate the neighbors only after all cells are initalized
+# populate the neighbor list of each cell only after all cells are created
 # (otherwise we will reference objects which don't exist yet)
 directions = ((-1,0),(-1,1),(0,1),(1,1),(1,0),(1,-1),(0,-1),(-1,-1))
 for i in range(height):
@@ -137,7 +139,6 @@ for i in range(height):
             cell = matrix[i][j]
             neighbor_row = i + row_offset
             neighbor_column = j + column_offset
-
             if 0 > neighbor_row or neighbor_row >= height or 0 > neighbor_column or neighbor_column >= width:
                 cell.neighbors.append(None)
             else:
@@ -149,7 +150,8 @@ while(True):
     for i, row in enumerate(matrix):
         for j, cell in enumerate(row):
             strat_index = strategy_indices[cell.strategy]
-            for opponent in cell.neighbors[0:len(cell.neighbors) // 2]: # this trick works only for ordered neighbors
+            # we iterate through exactly half of the neighbors as to only play 1 round for each neighborpair.
+            for opponent in cell.neighbors[0:len(cell.neighbors) // 2]: # the trick works only for ordered neighbors
                 if opponent == None:
                     continue
                 opponent_strat_index = strategy_indices[opponent.strategy]
