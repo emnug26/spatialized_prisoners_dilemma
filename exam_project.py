@@ -90,11 +90,11 @@ def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple
 parser = argparse.ArgumentParser()
 parser.add_argument('--h', type=int, choices=[100,250,500,750], default=64)
 parser.add_argument('--w', type=int, choices=[100,250,500,750], default=64)
-parser.add_argument('--s', type=str, default=None)
+parser.add_argument('--seed', type=int, default=None)
 args = parser.parse_args()
 width = args.w
 height = args.h
-rng_seed = args.s if args.s else Random().randint(0, 2**32 - 1)
+rng_seed = args.seed if args.seed else Random().randint(0, 2**32 - 1)
 rng = Random(rng_seed)
 
 
