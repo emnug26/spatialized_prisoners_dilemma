@@ -38,15 +38,6 @@ class Cell:
         self.neighbors = []
         self.strategy = Strategy.random()
 
-def determine_new_strategy(player:Cell) -> Strategy:
-    best = [player]
-    for n in player.neighbors:
-        if n.score > best[0].score:
-            best = [n]
-        elif n.score == best[0].score:
-            best.append(n)
-    return best[rng.randint(0, len(best)-1)].strategy
-
 def color_string(s:str, strategy: Strategy) -> str:
     r, g, b = rgb_colors[strategy_indices[strategy]]
     # The following will return some SGRs (Select Grahpic Rendition):
@@ -59,6 +50,16 @@ def color_string(s:str, strategy: Strategy) -> str:
     #    m signifies the end of the control sequence. (it is required)
     return f'\033[48;2;{r};{g};{b}m{s}\033[0m'
 
+# def determine_new_strategy(player:Cell) -> Strategy:
+#     best = [player]
+#     for n in player.neighbors:
+#
+#         if n.score > best[0].score:
+#             best = [n]
+#         elif n.score == best[0].score:
+#             best.append(n)
+#     return best[rng.randint(0, len(best)-1)].strategy
+
 def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple[bool,bool]]) -> tuple[bool, bool]:
     def get_response(cell, history):
         index = history[0] * 2 + history[1]
@@ -69,7 +70,6 @@ def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple
             cell.cc_response,
         )[index]
 
-
     if len(history) == 0:
         return (player.initial_1, opponent.initial_1)
     if len(history) == 1:
@@ -77,8 +77,6 @@ def determine_outcome(player: Strategy, opponent: Strategy, history: deque[tuple
 
     player_history = (history[-2][0], history[-1][0])
     opponent_history = (history[-2][1], history[-1][1])
-    player_c: bool
-    opponent_c: bool
     player_c = get_response(player, opponent_history)
     opponent_c = get_response(opponent, player_history)
 
@@ -123,7 +121,7 @@ strategies = [Strategy(*s) for s in product([False, True], repeat=6)]
 # pre-compute indices for faster search (list.index() is linear)
 strategy_indices = {strategy: i for i, strategy in enumerate(strategies)}
 
-# pre-compute matchup outcomes as per page 175 in the book:
+# pre-compute strategy matchup outcomes as per page 175 in the book:
 score_matrix = [[0 for _ in range(len(strategies))] for _ in range(len(strategies))]
 for i, player_strat in enumerate(strategies):
     for j, opponent_strat_index in enumerate(strategies):
@@ -154,10 +152,10 @@ for row in range(height):
 ip = ''
 while(ip != 'q'):
     # main simulation loop
-    for row in matrix:
-        for cell in row:
+    for i, row in enumerate(matrix):
+        for j, cell in enumerate(row):
             strat_index = strategy_indices[cell.strategy]
-            for opponent in cell.neighbors[0:len(cell.neighbors) // 2]: # this trick works only for ordered neighbors
+            for o, opponent in enumerate (cell.neighbors[0:len(cell.neighbors) // 2]): # this trick works only for ordered neighbors
                 opponent_strat_index = strategy_indices[opponent.strategy]
                 cell.score += score_matrix[strat_index][opponent_strat_index]
                 opponent.score += score_matrix[opponent_strat_index][strat_index]
@@ -174,7 +172,18 @@ while(ip != 'q'):
 
     print(f'generation: {generation}   top5: {', '.join(top5_formatted)}    seed: {rng_seed}')
 
-    new_strategies = [[determine_new_strategy(cell) for cell in row] for row in matrix]
+    new_strategies = [[]]
+    for i, row in enumerate(matrix):
+        new_strategies.append([])
+        for j, cell in enumerate(row):
+            best = [cell]
+            for n in cell.neighbors:
+                if n.score > best[0].score:
+                    best = [n]
+                elif n.score == best[0].score:
+                    best.append(n)
+            new_strategies[i].append( best[rng.randint(0, len(best)-1)].strategy)
+
     for row in range(height):
         for col in range(width):
             cell = matrix[row][col]
